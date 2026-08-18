@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Handwritten Digit Recognizer</title>
+<style>
+  body {
+    font-family: "Segoe UI", sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 40px;
+  }
+  #canvas {
+    border: 2px solid #333;
+    cursor: crosshair;
+    touch-action: none; /* prevent scrolling while drawing on touch devices */
+  }
+  .controls {
+    margin-top: 12px;
+  }
+  button {
+    font-size: 16px;
+    padding: 8px 20px;
+    margin: 0 6px;
+    cursor: pointer;
+  }
+  #result {
+    margin-top: 16px;
+    font-size: 20px;
+    min-height: 28px;
+  }
+</style>
+</head>
+<body>
+  <h1>Handwritten Digit Recognizer</h1>
+  <canvas id="canvas" width="280" height="280"></canvas>
+  <div class="controls">
+    <button id="predict-btn">Predict</button>
+    <button id="clear-btn">Clear</button>
+  </div>
+  <div id="result">Draw a digit and click Predict</div>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const resultEl = document.getElementById("result");
+
+    const BRUSH_WIDTH = 18;
+    let isDrawing = false;
+    let lastX = 0;
+    let lastY = 0;
+
+    function resetCanvas() {
+      // Black background, white strokes -- matches the desktop app and
+      // the sklearn `digits` dataset's dark-background convention.
+      ctx.fillStyle = "black";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "white";
+      ctx.lineWidth = BRUSH_WIDTH;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+    }
+    resetCanvas();
+
+    function getPos(event) {
+      const rect = canvas.getBoundingClientRect();
+      const point = event.touches ? event.touches[0] : event;
+      return {
+        x: point.clientX - rect.left,
+        y: point.clientY - rect.top,
+      };
+    }
+
+    function startDrawing(event) {
+      isDrawing = true;
+      const pos = getPos(event);
+      lastX = pos.x;
+      lastY = pos.y;
+    }
+
+    function draw(event) {
+      if (!isDrawing) return;
+      event.preventDefault();
+      const pos = getPos(event);
+      ctx.beginPath();
+      ctx.moveTo(lastX, lastY);
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+      lastX = pos.x;
+      lastY = pos.y;
+    }
+
+    function stopDrawing() {
+      isDrawing = false;
+    }
+
+    canvas.addEventListener("mousedown", startDrawing);
+    canvas.addEventListener("mousemove", draw);
+    canvas.addEventListener("mouseup", stopDrawing);
+    canvas.addEventListener("mouseleave", stopDrawing);
+
+    canvas.addEventListener("touchstart", startDrawing);
+    canvas.addEventListener("touchmove", draw);
+    canvas.addEventListener("touchend", stopDrawing);
+
+    document.getElementById("clear-btn").addEventListener("click", () => {
+      resetCanvas();
+      resultEl.textContent = "Draw a digit and click Predict";
+    });
+
+    document.getElementById("predict-btn").addEventListener("click", async () => {
+      resultEl.textContent = "Predicting...";
+      const dataUrl = canvas.toDataURL("image/png");
+
+      try {
+        const response = await fetch("/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image: dataUrl }),
+        });
+        const data = await response.json();
+
+        if (!response.ok) {
+          resultEl.textContent = data.error || "Prediction failed";
+          return;
+        }
+
+        resultEl.textContent =
+          `Predicted digit: ${data.digit}  (confidence: ${data.confidence.toFixed(1)}%)`;
+      } catch (err) {
+        resultEl.textContent = "Could not reach the server.";
+      }
+    });
+  </script>
+</body>
+</html>
